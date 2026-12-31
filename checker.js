@@ -67,7 +67,7 @@
         add(add(result, 'p'), 'strong', 'Strength: ' + rate(isLeaked ? 0 : outcome.crackTimes.offlineFastHashingXPerSecond.seconds));
 
         if (password.length > MAX_LENGTH) {
-            add(result, 'p', 'Only the first ' + MAX_LENGTH + ' characters were checked.');
+            add(result, 'p', 'Only the beginning of this password was checked.');
         }
 
         var warning = isLeaked ? 'This password is on the list of leaked passwords.' : outcome.feedback.warning;

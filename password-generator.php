@@ -16,10 +16,16 @@ function loadLeakedPasswords() {
     if (!is_readable($file)) {
         return [];
     }
-    // json_encode() rejects the whole list if one line isn't UTF-8, so convert lines saved as
-    // Windows-1252, as older Windows editors do.
+    // json_encode() rejects the whole list if one line isn't UTF-8, so convert lines saved in the
+    // old Western European encoding (ISO-8859-1). Done by hand, as iconv and mbstring are optional.
     $lines = array_map(function ($line) {
-        return trim(preg_match('//u', $line) ? $line : (string) iconv('Windows-1252', 'UTF-8//IGNORE', $line));
+        if (!preg_match('//u', $line)) {
+            $line = preg_replace_callback('/[\x80-\xFF]/', function ($match) {
+                $byte = ord($match[0]);
+                return chr(0xC0 | $byte >> 6) . chr(0x80 | $byte & 0x3F);
+            }, $line);
+        }
+        return trim($line);
     }, file($file));
     return array_values(array_unique(array_filter($lines, 'strlen')));
 }

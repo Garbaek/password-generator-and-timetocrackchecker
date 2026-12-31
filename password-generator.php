@@ -11,21 +11,28 @@ function generatePassword($length = MIN_LENGTH) {
     return $password;
 }
 
+// Converts Windows-1252, as older Windows editors save it, to UTF-8. Done by hand, as PHP's iconv
+// and mbstring are optional.
+function windows1252ToUtf8($text) {
+    // Bytes 80-9F. The rest have the same number in Unicode.
+    static $special = [
+        '€', "\u{81}", '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', "\u{8D}", 'Ž', "\u{8F}",
+        "\u{90}", '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', "\u{9D}", 'ž', 'Ÿ',
+    ];
+    return preg_replace_callback('/[\x80-\xFF]/', function ($match) use ($special) {
+        $byte = ord($match[0]);
+        return $byte < 0xA0 ? $special[$byte - 0x80] : chr(0xC0 | $byte >> 6) . chr(0x80 | $byte & 0x3F);
+    }, $text);
+}
+
 function loadLeakedPasswords() {
     $file = __DIR__ . '/leaked_passwords.txt';
     if (!is_readable($file)) {
         return [];
     }
-    // json_encode() rejects the whole list if one line isn't UTF-8, so convert lines saved in the
-    // old Western European encoding (ISO-8859-1). Done by hand, as iconv and mbstring are optional.
+    // json_encode() rejects the whole list if one line isn't UTF-8.
     $lines = array_map(function ($line) {
-        if (!preg_match('//u', $line)) {
-            $line = preg_replace_callback('/[\x80-\xFF]/', function ($match) {
-                $byte = ord($match[0]);
-                return chr(0xC0 | $byte >> 6) . chr(0x80 | $byte & 0x3F);
-            }, $line);
-        }
-        return trim($line);
+        return trim(preg_match('//u', $line) ? $line : windows1252ToUtf8($line));
     }, file($file));
     return array_values(array_unique(array_filter($lines, 'strlen')));
 }

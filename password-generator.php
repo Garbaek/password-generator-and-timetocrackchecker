@@ -1,5 +1,8 @@
 <?php
-function generatePassword($length = 32) {
+const MIN_LENGTH = 32;
+const MAX_LENGTH = 64;
+
+function generatePassword($length = MIN_LENGTH) {
     $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_=+[]{}|;:,.<>?';
     $password = '';
     for ($i = 0; $i < $length; $i++) {
@@ -8,142 +11,71 @@ function generatePassword($length = 32) {
     return $password;
 }
 
-function loadCommonWords() {
-    $commonWords = [];
-    
-    if (file_exists('danish.txt')) {
-        $content = file_get_contents('danish.txt');
-        $commonWords = array_map('trim', explode(',', $content));
+function loadLeakedPasswords() {
+    $file = __DIR__ . '/leaked_passwords.txt';
+    if (!is_readable($file)) {
+        return [];
     }
-    
-    if (file_exists('leaked_passwords.txt')) {
-        $leakedPasswords = file('leaked_passwords.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-        $commonWords = array_merge($commonWords, $leakedPasswords);
-    }
-
-    return array_map('strtolower', array_filter($commonWords));
+    $lines = array_map('trim', file($file));
+    return array_values(array_unique(array_filter($lines, 'strlen')));
 }
 
-function containsCommonWords($password, $commonWords) {
-    $passwordLower = strtolower($password);
-    foreach ($commonWords as $word) {
-        if (strlen($word) >= 4 && stripos($passwordLower, $word) !== false) {
-            return true;
-        }
-    }
-    return false;
-}
+// The slider's limits only apply in the browser, so enforce them here too.
+$length = max(MIN_LENGTH, min(MAX_LENGTH, (int) ($_POST['length'] ?? MIN_LENGTH)));
+$password = isset($_POST['generate']) ? generatePassword($length) : null;
 
-function estimateCrackTime($password) {
-    $commonWords = loadCommonWords();
-    $containsCommon = containsCommonWords($password, $commonWords);
-    
-    // If the password is exactly a common word, it's instantly crackable
-    if (in_array(strtolower($password), $commonWords)) {
-        return "Instantly (leaked password)";
-    }
+$leakedJson = json_encode(loadLeakedPasswords(), JSON_HEX_TAG | JSON_HEX_AMP) ?: '[]';
 
-    // Calculate password strength score
-    $score = 0;
-
-    // Length: longer passwords get more points
-    $length = strlen($password);
-    $score += $length * 4;
-
-    // Character diversity: mix of character types increases score
-    $charTypes = 0;
-    if (preg_match('/[a-z]/', $password)) $charTypes++;
-    if (preg_match('/[A-Z]/', $password)) $charTypes++;
-    if (preg_match('/[0-9]/', $password)) $charTypes++;
-    if (preg_match('/[^a-zA-Z0-9]/', $password)) $charTypes++;
-    $score += $charTypes * 10;
-
-    // Deduct points for repeated characters or simple patterns
-    $uniqueChars = count(array_unique(str_split($password)));
-    if ($uniqueChars < $length) {
-        $score -= ($length - $uniqueChars) * 5;
-    }
-
-    // Deduct points for common words
-    if ($containsCommon) {
-        $score -= 50; // Significant penalty for common words
-    }
-
-    // Ensure score is not negative
-    $score = max($score, 0);
-
-    // Estimate crack time based on score
-    if ($score < 20) {
-        $crackTime = "Instantly (very weak password)";
-    } elseif ($score < 40) {
-        $crackTime = "Less than a minute";
-    } elseif ($score < 60) {
-        $crackTime = "A few minutes";
-    } elseif ($score < 80) {
-        $crackTime = "A few hours";
-    } elseif ($score < 100) {
-        $crackTime = "A few days";
-    } elseif ($score < 120) {
-        $crackTime = "A few months";
-    } else {
-        $crackTime = "Many years";
-    }
-
-    // Add warning if common words are present
-    if ($containsCommon) {
-        $crackTime .= " (Warning: contains common words)";
-    }
-
-    return $crackTime;
-}
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (isset($_POST['generate'])) {
-        $length = isset($_POST['length']) ? (int) $_POST['length'] : 32;
-        $password = generatePassword($length);
-    }
-    if (isset($_POST['check'])) {
-        $passwordToCheck = $_POST['password'] ?? '';
-        $crackTime = estimateCrackTime($passwordToCheck);
-    }
-}
+// Nothing on the page may make network requests or post to another site.
+header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'");
+header('Cache-Control: no-store');
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Password Generator & Checker</title>
+    <title>Password Generator &amp; Checker</title>
     <style>
         body { font-family: Arial, sans-serif; text-align: center; margin: 20px; }
         input, button { margin: 10px; padding: 10px; }
+        input[type="text"] { width: 100%; max-width: 40em; box-sizing: border-box; margin: 10px 0; font-family: monospace; }
+        table { margin: 10px auto; border-collapse: collapse; text-align: left; }
+        caption { font-weight: bold; padding: 6px; }
+        th, td { padding: 6px 12px; border-top: 1px solid #ccc; }
+        th { font-weight: normal; }
+        ul { display: inline-block; text-align: left; margin: 10px 0; }
     </style>
 </head>
 <body>
-    <h1>Password Generator & Strength Checker</h1>
-    
+    <h1>Password Generator &amp; Strength Checker</h1>
+
     <form method="post">
         <label for="length">Password Length:</label>
-        <input type="range" id="length" name="length" min="32" max="64" value="32" oninput="this.nextElementSibling.value = this.value">
-        <output>32</output>
+        <input type="range" id="length" name="length" min="<?= MIN_LENGTH ?>" max="<?= MAX_LENGTH ?>" value="<?= $length ?>">
+        <output id="length-value" for="length"><?= $length ?></output>
         <br>
         <button type="submit" name="generate">Generate Password</button>
     </form>
-    
-    <?php if (!empty($password)): ?>
-        <p><strong>Generated Password:</strong> <input type="text" value="<?= htmlspecialchars($password) ?>" readonly></p>
+
+    <?php if ($password !== null): ?>
+        <p><label><strong>Generated Password:</strong> <input type="text" value="<?= htmlspecialchars($password) ?>" readonly></label></p>
     <?php endif; ?>
-    
-    <form method="post">
+
+    <!-- Deliberately not in a form and without a name, so the password can't be submitted. -->
+    <p>
         <label for="password">Check Password Strength:</label>
-        <input type="text" id="password" name="password" required>
+        <input type="text" id="password" autocomplete="off" autocapitalize="off" spellcheck="false" disabled>
         <br>
-        <button type="submit" name="check">Check Strength</button>
-    </form>
-    
-    <?php if (isset($crackTime)): ?>
-        <p><strong>Estimated Crack Time:</strong> <?= htmlspecialchars($crackTime) ?></p>
-    <?php endif; ?>
+        <small>Checked in your browser. The password is never sent to the server.</small>
+    </p>
+    <noscript><p>The strength check needs JavaScript.</p></noscript>
+    <div id="result" aria-live="polite"></div>
+
+    <script type="application/json" id="leaked-passwords"><?= $leakedJson ?></script>
+    <script src="vendor/zxcvbn-ts/core.js" defer></script>
+    <script src="vendor/zxcvbn-ts/language-common.js" defer></script>
+    <script src="vendor/zxcvbn-ts/dictionaries.js" defer></script>
+    <script src="checker.js" defer></script>
 </body>
 </html>

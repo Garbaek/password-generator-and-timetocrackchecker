@@ -29,12 +29,14 @@
     var leaked = JSON.parse(document.getElementById('leaked-passwords').textContent)
         .map(function (word) { return word.toLowerCase(); });
     var checker = null;
+    var MAX_LENGTH = 256; // the estimator ignores anything after this
 
     function getChecker() {
         if (!checker) {
             var common = window.zxcvbnts['language-common'];
             var own = window.passwordDictionaries;
             checker = new window.zxcvbnts.core.ZxcvbnFactory({
+                maxLength: MAX_LENGTH,
                 translations: own.translations,
                 graphs: common.adjacencyGraphs,
                 dictionary: Object.assign({}, common.dictionary, own.dictionary, { 'leaked-passwords': leaked })
@@ -63,6 +65,10 @@
         var isLeaked = leaked.indexOf(password.toLowerCase()) !== -1;
 
         add(add(result, 'p'), 'strong', 'Strength: ' + rate(isLeaked ? 0 : outcome.crackTimes.offlineFastHashingXPerSecond.seconds));
+
+        if (password.length > MAX_LENGTH) {
+            add(result, 'p', 'Only the first ' + MAX_LENGTH + ' characters were checked.');
+        }
 
         var warning = isLeaked ? 'This password is on the list of leaked passwords.' : outcome.feedback.warning;
         if (warning) add(result, 'p', warning);
